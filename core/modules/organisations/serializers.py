@@ -1,7 +1,10 @@
+from django.contrib.auth import get_user_model
 from django.utils.text import slugify
 from rest_framework import serializers
 
 from .models import Member, Organisation, Project
+
+User = get_user_model()
 
 # read only fields what the server decides it client can see it but can't change it
 
@@ -13,10 +16,26 @@ class OrganisationSerializer(serializers.ModelSerializer):
 
 
 class MemberSerializer(serializers.ModelSerializer):
+    email = serializers.EmailField(write_only=True)
+
     class Meta:
         model = Member
-        fields = ["id", "user", "organisation", "role", "joined_at"]
-        read_only_fields = ["id", "user", "organisation", "joined_at"]
+        fields = ["id", "user", "organisation", "role", "joined_at", "email"]
+        read_only_fields = ["id", "user", "organisation", "role", "joined_at"]
+
+    def validate_email(self, value):
+        org_id = self.context["view"].kwargs["org_id"]
+        user = User.objects.filter(email__iexact=value).first()
+        if user is None:
+            raise serializers.ValidationError("No user with this email.")
+        if Member.objects.filter(organisation_id=org_id, user=user).exists():
+            raise serializers.ValidationError("This user is already a member.")
+        return user 
+
+    def create(self, validated_data):
+        validated_data["user"] = validated_data.pop("email")  # email -> user
+        return super().create(validated_data)
+
 
 class ProjectSerializer(serializers.ModelSerializer):
     class Meta:

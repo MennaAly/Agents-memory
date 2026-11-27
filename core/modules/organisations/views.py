@@ -1,16 +1,19 @@
 from django.db import IntegrityError, transaction
 from django.shortcuts import get_object_or_404
-from rest_framework import mixins, viewsets
+from rest_framework import mixins, status, viewsets
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 from rest_framework.viewsets import ModelViewSet
 
 from core.exceptions import Conflict
 from core.mixins import UserScopedMixin
+from core.utils import get_constraint, is_owner_or_admin
 
 from .models import Member, Organisation, Project
 from .pagination import ProjectCursorPagination
 from .permissions import ProjectRolePermission
-from .serializers import OrganisationSerializer, ProjectSerializer
+from .serializers import MemberSerializer, OrganisationSerializer, ProjectSerializer
 
 
 class OrganisationViewSet(
@@ -57,4 +60,41 @@ class ProjectViewSet(UserScopedMixin, ModelViewSet):
                 serializer.save(**kwargs)
         except IntegrityError:
             raise Conflict("A project with this name already exists.") from None
-    
+
+#  list, add by email, change role (owners only), remove
+class MemberViewSet(
+    UserScopedMixin, mixins.DestroyModelMixin, mixins.ListModelMixin, viewsets.GenericViewSet
+):
+    queryset = Member.objects.all()
+    serializer_class = MemberSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        return super().get_queryset().filter(organisation_id=self.kwargs["org_id"])
+
+    def add_member_by_email(self, request, org_id=None):
+        org = get_object_or_404(
+            Organisation.objects.filter(id=org_id).for_user(self.request.user)
+        )
+        if not is_owner_or_admin(request.user, None, org.id):
+            raise PermissionDenied("Only owners and admins can add members.")
+        # email checks (missing, format, unknown user, already a member) live in the serializer
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        """
+        2 integrity errors 1. same member race condition 
+        2. add member and the org was deleted race condition
+        """
+        try:
+            with transaction.atomic():
+                serializer.save(organisation=org)  # read-only: decided by the server
+        except IntegrityError as exc:
+            constraint = get_constraint(exc)
+            if constraint == "unique_member_per_organisation":
+                raise Conflict("A member already exists in this org.") from None
+            raise  # any other DB error: don't hide it
+        return Response(
+            serializer.data,
+            status=status.HTTP_201_CREATED
+        )
+        
