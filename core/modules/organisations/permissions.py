@@ -1,5 +1,7 @@
 from rest_framework import permissions
 
+from core.utils import is_allowed_change_to_target_role, is_owner_or_admin
+
 from .models import Member
 
 
@@ -32,3 +34,26 @@ class ProjectRolePermission(permissions.BasePermission):
             return membership.role in (Member.Role.OWNER, Member.Role.ADMIN)
 
         return False
+
+class MemberRolePermission(permissions.BasePermission):  
+    def has_object_permission(self, request, view, member):
+        org_id = member.organisation_id
+        current_member = Member.objects.filter(organisation=org_id,user=request.user.id).first()
+        if view.action == "retrieve":
+            return True
+        
+        if view.action == "destroy" : 
+            if is_owner_or_admin(request.user, None, org_id):
+                return True
+        
+        if view.action == "change_role":
+            target_role = request.data.get("role")
+            if (
+                is_owner_or_admin(request.user, None, org_id)
+                and target_role is not None
+                and is_allowed_change_to_target_role(current_member, member, target_role)
+                and request.user.id != member.user_id
+            ):
+                return True
+        return False
+        

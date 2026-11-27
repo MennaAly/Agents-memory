@@ -12,8 +12,13 @@ from core.utils import get_constraint, is_owner_or_admin
 
 from .models import Member, Organisation, Project
 from .pagination import ProjectCursorPagination
-from .permissions import ProjectRolePermission
-from .serializers import MemberSerializer, OrganisationSerializer, ProjectSerializer
+from .permissions import MemberRolePermission, ProjectRolePermission
+from .serializers import (
+    MemberRoleSerializer,
+    MemberSerializer,
+    OrganisationSerializer,
+    ProjectSerializer,
+)
 
 
 class OrganisationViewSet(
@@ -62,15 +67,25 @@ class ProjectViewSet(UserScopedMixin, ModelViewSet):
             raise Conflict("A project with this name already exists.") from None
 
 #  list, add by email, change role (owners only), remove
+"""
+TO-DO after I learn select_for_update() : next week Before demoting or removing an owner,
+lock the org's owner rows with select_for_update() inside a transaction
+and refuse (409) if it would leave zero owners.The lock stops two admins doing
+it at the same time.
+"""
 class MemberViewSet(
     UserScopedMixin, mixins.DestroyModelMixin, mixins.ListModelMixin, viewsets.GenericViewSet
 ):
     queryset = Member.objects.all()
-    serializer_class = MemberSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, MemberRolePermission]
 
     def get_queryset(self):
         return super().get_queryset().filter(organisation_id=self.kwargs["org_id"])
+    
+    def get_serializer_class(self):
+        if self.action == "change_role":
+            return MemberRoleSerializer
+        return MemberSerializer
 
     def add_member_by_email(self, request, org_id=None):
         org = get_object_or_404(
@@ -96,5 +111,17 @@ class MemberViewSet(
         return Response(
             serializer.data,
             status=status.HTTP_201_CREATED
+        ) 
+  
+    def change_role(self, request, org_id=None, member_id=None):
+        # get_queryset() is already scoped to the user's orgs and this org_id -> 404 otherwise
+        member = get_object_or_404(self.get_queryset(), id=member_id)
+        self.check_object_permissions(request, member)
+        serializer = self.get_serializer(
+            member,
+            data=request.data
         )
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(MemberSerializer(member).data,  status=status.HTTP_200_OK)
         

@@ -20,7 +20,7 @@ class MemberSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Member
-        fields = ["id", "user", "organisation", "role", "joined_at", "email"]
+        fields = ["id", "user", "organisation", "role","joined_at", "email"]
         read_only_fields = ["id", "user", "organisation", "role", "joined_at"]
 
     def validate_email(self, value):
@@ -36,6 +36,12 @@ class MemberSerializer(serializers.ModelSerializer):
         validated_data["user"] = validated_data.pop("email")  # email -> user
         return super().create(validated_data)
 
+class MemberRoleSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Member
+        fields = ["id", "user", "organisation", "role", "joined_at"]
+        read_only_fields = ["id", "user", "organisation", "joined_at"]
+        extra_kwargs = {"role": {"required": True}}
 
 class ProjectSerializer(serializers.ModelSerializer):
     class Meta:
