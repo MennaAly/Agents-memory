@@ -17,14 +17,21 @@ from .serializers import ApiKeySerializer
 from .services import create_api_key, revoke_api_key
 
 
-class ApiKeyViewSet(UserScopedMixin, mixins.CreateModelMixin, viewsets.GenericViewSet):
+class ApiKeyViewSet(
+    UserScopedMixin, mixins.ListModelMixin, mixins.CreateModelMixin, viewsets.GenericViewSet
+):
     permission_classes = [IsAuthenticated]
     serializer_class = ApiKeySerializer
     pagination_class = ApiKeyCursorPagination
     queryset = ApiKey.objects.all()  # UserScopedMixin narrows this to the user's orgs
 
     def get_queryset(self):
-        return super().get_queryset().filter(project_id=self.kwargs["project_id"])
+        qs = super().get_queryset().filter(project_id=self.kwargs["project_id"])
+        if self.action == "list":
+            active = self.request.query_params.get("active")
+            if active is not None:
+                qs = qs.filter(revoked_at__isnull=(active == "true"))
+        return qs
 
     def create(self, request, project_id=None):
         project = get_object_or_404(
@@ -60,6 +67,7 @@ class ApiKeyViewSet(UserScopedMixin, mixins.CreateModelMixin, viewsets.GenericVi
         api_key = get_object_or_404(self.get_queryset(), project=project, id=key_id)
         revoke_api_key(api_key)
         return Response(ApiKeySerializer(api_key).data, status=status.HTTP_200_OK)
+   
 
 class WhoAmIView(APIView):
     authentication_classes = [ApiKeyAuthentication]
