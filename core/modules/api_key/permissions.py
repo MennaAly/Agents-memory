@@ -28,5 +28,7 @@ class IsOrgAdmin(BasePermission):
     message = "Only owners and admins can do this."
     def has_object_permission(self, request, view, obj):
         return Member.objects.filter(
-            user=request.user, organisation=obj.organisation, role__in=["owner", "admin"]
+            user=request.user,
+            organisation=obj.organisation,
+            role__in=[Member.Role.OWNER, Member.Role.ADMIN],
         ).exists()
