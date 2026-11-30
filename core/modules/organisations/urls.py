@@ -26,6 +26,11 @@ urlpatterns = [
         name="member-list",
     ),
     path(
+        "api/v1/organisations/<int:org_id>/members/<int:pk>/",
+        MemberViewSet.as_view({"delete": "destroy"}),
+        name="member-detail",
+    ),
+    path(
         "api/v1/organisations/<int:org_id>/members/<int:member_id>/role/",
         MemberViewSet.as_view({"patch": "change_role"}),
         name="member-role",
