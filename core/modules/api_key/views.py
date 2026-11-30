@@ -1,6 +1,6 @@
 from django.shortcuts import get_object_or_404
 from rest_framework import mixins, status, viewsets
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -30,6 +30,8 @@ class ApiKeyViewSet(
         if self.action == "list":
             active = self.request.query_params.get("active")
             if active is not None:
+                if active not in ("true", "false"):
+                    raise ValidationError({"active": "Use true or false."})
                 qs = qs.filter(revoked_at__isnull=(active == "true"))
         return qs
 
