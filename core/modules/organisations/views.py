@@ -11,7 +11,7 @@ from core.mixins import UserScopedMixin
 from core.utils import get_constraint, is_owner_or_admin
 
 from .models import Member, Organisation, Project
-from .pagination import ProjectCursorPagination
+from .pagination import MemberCursorPagination, ProjectCursorPagination
 from .permissions import MemberRolePermission, ProjectRolePermission
 from .serializers import (
     MemberRoleSerializer,
@@ -78,6 +78,7 @@ class MemberViewSet(
 ):
     queryset = Member.objects.all()
     permission_classes = [IsAuthenticated, MemberRolePermission]
+    pagination_class = MemberCursorPagination
 
     def get_queryset(self):
         return super().get_queryset().filter(organisation_id=self.kwargs["org_id"])
@@ -116,12 +117,13 @@ class MemberViewSet(
     def change_role(self, request, org_id=None, member_id=None):
         # get_queryset() is already scoped to the user's orgs and this org_id -> 404 otherwise
         member = get_object_or_404(self.get_queryset(), id=member_id)
-        self.check_object_permissions(request, member)
         serializer = self.get_serializer(
             member,
             data=request.data
         )
+        # validate first: a missing/unknown role is a 400, not a 403 from the permission
         serializer.is_valid(raise_exception=True)
+        self.check_object_permissions(request, member)
         serializer.save()
         return Response(MemberSerializer(member).data,  status=status.HTTP_200_OK)
-        
+
