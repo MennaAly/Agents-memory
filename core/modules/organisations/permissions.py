@@ -1,6 +1,10 @@
 from rest_framework import permissions
 
-from core.utils import is_allowed_change_to_target_role, is_owner_or_admin
+from core.utils import (
+    is_allowed_change_to_target_role,
+    is_allowed_to_remove,
+    is_owner_or_admin,
+)
 
 from .models import Member
 
@@ -42,8 +46,8 @@ class MemberRolePermission(permissions.BasePermission):
         if view.action == "retrieve":
             return True
         
-        if view.action == "destroy" : 
-            if is_owner_or_admin(request.user, None, org_id):
+        if view.action == "destroy" :
+            if is_allowed_to_remove(current_member, member):
                 return True
         
         if view.action == "change_role":
