@@ -34,6 +34,7 @@ INSTALLED_APPS = [
     "core.modules.accounts",
     "core.modules.api_key",
     "core.modules.organisations",
+    "core.modules.memory",
 ]
 
 AUTH_USER_MODEL = "accounts.User"
