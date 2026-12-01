@@ -10,4 +10,5 @@ urlpatterns = [
     path("api/", include("core.urls")),
     path("", include("core.modules.api_key.urls")),
     path("", include("core.modules.organisations.urls")),
+    path("", include("core.modules.memory.urls")),
 ]
