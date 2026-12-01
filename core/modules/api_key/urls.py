@@ -5,7 +5,7 @@ from .views import ApiKeyViewSet, WhoAmIView
 urlpatterns = [
     path(
         "api/v1/projects/<int:project_id>/keys/",
-        ApiKeyViewSet.as_view({"post": "create"}),
+        ApiKeyViewSet.as_view({"get": "list", "post": "create"}),
         name="api-key-create",
     ),
     path(

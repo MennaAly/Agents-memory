@@ -234,3 +234,55 @@ def test_revoke_key_in_other_org_returns_404(owner_client):
     response = owner_client.post(revoke_url(api_key))
 
     assert response.status_code == 404
+
+
+# ---------- list endpoint ----------
+
+
+def test_list_keys_of_this_project_only(owner_client, project):
+    ApiKeyFactory(project=project, name="mine")
+    ApiKeyFactory(name="other-project")
+
+    response = owner_client.get(keys_url(project))
+
+    assert response.status_code == 200
+    assert set(response.data) == {"next", "previous", "results"}  # paginated
+    assert [k["name"] for k in response.data["results"]] == ["mine"]
+
+
+def test_list_never_shows_the_secret(owner_client, project):
+    api_key = ApiKeyFactory(project=project)
+
+    item = owner_client.get(keys_url(project)).data["results"][0]
+
+    assert "key" not in item
+    assert "key_hash" not in item
+    assert item["prefix"] == api_key.prefix
+    assert item["is_active"] is True
+
+
+@pytest.mark.parametrize("active, expected", [("true", ["active"]), ("false", ["revoked"])])
+def test_list_filter_by_active(owner_client, project, active, expected):
+    ApiKeyFactory(project=project, name="active")
+    ApiKeyFactory(project=project, name="revoked", revoked_at=timezone.now())
+
+    response = owner_client.get(keys_url(project), {"active": active})
+
+    assert response.status_code == 200
+    assert [k["name"] for k in response.data["results"]] == expected
+
+
+def test_list_with_bad_active_value_returns_400(owner_client, project):
+    response = owner_client.get(keys_url(project), {"active": "yes"})
+
+    assert response.status_code == 400
+    assert "active" in response.data["errors"]
+
+
+def test_list_keys_in_other_org_is_empty(owner_client):
+    other_key = ApiKeyFactory()
+
+    response = owner_client.get(keys_url(other_key.project))
+
+    assert response.status_code == 200
+    assert response.data["results"] == []
