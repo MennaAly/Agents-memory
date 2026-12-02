@@ -21,6 +21,7 @@ class IngestJob(models.Model):
         Project, on_delete=models.CASCADE, related_name="jobs"
     )
     idempotency_key = models.CharField(max_length=64)
+    attempt_count = models.IntegerField(default=0)
 
     class Meta: 
         constraints = [
