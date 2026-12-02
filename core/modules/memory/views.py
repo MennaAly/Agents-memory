@@ -43,7 +43,7 @@ class MemoryView(GenericAPIView):
         serializer.is_valid(raise_exception=True)
         job = serializer.save(project=request.auth.project, idempotency_key=idemp_key)
         # queue only after the job row is committed, so the worker can always find it
-        transaction.on_commit(lambda: temp_celery_task.delay(job.id))
+        transaction.on_commit(lambda: temp_celery_task.delay(job.id, job.idempotency_key))
         return Response(serializer.data, status=status.HTTP_202_ACCEPTED)
 
 
