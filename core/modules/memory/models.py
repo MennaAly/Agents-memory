@@ -2,6 +2,8 @@ from django.db import models
 
 from core.modules.organisations.models import Project
 
+from .queryset import IngestJobQuerySet
+
 """
 status, input payload, error, timestamps, idempocney key 
 """
@@ -22,6 +24,7 @@ class IngestJob(models.Model):
     )
     idempotency_key = models.CharField(max_length=64)
     attempt_count = models.IntegerField(default=0)
+    objects = IngestJobQuerySet.as_manager()
 
     class Meta: 
         constraints = [

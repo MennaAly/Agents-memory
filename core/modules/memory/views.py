@@ -1,9 +1,10 @@
 from django.db import transaction
 from rest_framework import status
 from rest_framework.exceptions import ValidationError
-from rest_framework.generics import GenericAPIView
+from rest_framework.generics import GenericAPIView, RetrieveAPIView
 from rest_framework.response import Response
 
+from core.mixins import ProjectScopedMixin
 from core.modules.api_key.authentication import ApiKeyAuthentication
 from core.modules.api_key.permissions import HasApiKey, HasScope
 
@@ -45,5 +46,12 @@ class MemoryView(GenericAPIView):
         # queue only after the job row is committed, so the worker can always find it
         transaction.on_commit(lambda: temp_celery_task.delay(job.id, job.idempotency_key))
         return Response(serializer.data, status=status.HTTP_202_ACCEPTED)
+
+class JobView(ProjectScopedMixin,RetrieveAPIView):
+    authentication_classes = [ApiKeyAuthentication]
+    permission_classes = [HasApiKey, HasScope]
+    required_scope = "read"
+    serializer_class = IngestJobSerializer
+    queryset = IngestJob.objects.all()
 
 
