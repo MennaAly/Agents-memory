@@ -1,51 +1,57 @@
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from rest_framework import status
-from rest_framework.exceptions import ValidationError
 from rest_framework.generics import GenericAPIView, RetrieveAPIView
 from rest_framework.response import Response
 
 from core.mixins import ProjectScopedMixin
 from core.modules.api_key.authentication import ApiKeyAuthentication
 from core.modules.api_key.permissions import HasApiKey, HasScope
+from core.utils import get_constraint
 
 from .models import IngestJob
 from .serializers import IngestJobSerializer
+from .services import get_existed_job, validate_idemp_key
 from .tasks import temp_celery_task
 
-IDEMPOTENCY_KEY_MAX_LENGTH = IngestJob._meta.get_field("idempotency_key").max_length
 
-
+# TODO : hash the payload
 class MemoryView(GenericAPIView):
     authentication_classes = [ApiKeyAuthentication]
     permission_classes = [HasApiKey, HasScope]
     required_scope = "write"
     serializer_class = IngestJobSerializer
 
-    def get_serializer_context(self):
-        # the serializer's validate() reads these
-        context = super().get_serializer_context()
-        context["project"] = self.request.auth.project  # ApiKeyAuthentication set request.auth
-        context["idempotency_key"] = self.idemp_key
-        return context
-
     def post(self, request):
         # validate the idemp-key in request (required: every job must be safe to retry)
         idemp_key = request.headers.get("Idempotency-Key", "").strip()
-        if not idemp_key:
-            raise ValidationError({"Idempotency-Key": "This header is required."})
-        if len(idemp_key) > IDEMPOTENCY_KEY_MAX_LENGTH:
-            raise ValidationError(
-                {"Idempotency-Key": f"Must be at most {IDEMPOTENCY_KEY_MAX_LENGTH} characters."}
-            )
-        self.idemp_key = idemp_key
-
-        # request.data includes (payload)
+        validate_idemp_key(idemp_key)
+        project = request.auth.project  # ApiKeyAuthentication set request.auth
+        # validate first, so we compare the cleaned payload, not the raw body
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        job = serializer.save(project=request.auth.project, idempotency_key=idemp_key)
-        # queue only after the job row is committed, so the worker can always find it
-        transaction.on_commit(lambda: temp_celery_task.delay(job.id, job.idempotency_key))
-        return Response(serializer.data, status=status.HTTP_202_ACCEPTED)
+        payload = serializer.validated_data["payload"]
+
+        job = get_existed_job(project, idemp_key, payload)  # 409 if same key, other payload
+        if job is None:
+            try:
+                with transaction.atomic():
+                    instance = serializer.save(project=project, idempotency_key=idemp_key)
+                    # only the request that created the job queues the task
+                    transaction.on_commit(
+                        lambda: temp_celery_task.delay(instance.id, instance.idempotency_key)
+                    )
+                    response_data = serializer.data
+            except IntegrityError as exc:
+                if get_constraint(exc) == "unique_idempotency_key_per_project":
+                    # race: another request saved this key after our lookup.
+                    # Our savepoint rolled back cleanly; return the winner's job instead.
+                    job = get_existed_job(project, idemp_key, payload)
+                    response_data = self.get_serializer(job).data
+                else:
+                    raise  # any other DB error: don't hide it
+        else:
+            response_data = self.get_serializer(job).data
+        return Response(response_data, status=status.HTTP_202_ACCEPTED)
 
 class JobView(ProjectScopedMixin,RetrieveAPIView):
     authentication_classes = [ApiKeyAuthentication]
