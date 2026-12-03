@@ -34,6 +34,7 @@ INSTALLED_APPS = [
     "core.modules.accounts",
     "core.modules.api_key",
     "core.modules.organisations",
+    "core.modules.memory",
 ]
 
 AUTH_USER_MODEL = "accounts.User"
@@ -94,3 +95,9 @@ SPECTACULAR_SETTINGS = {
     "TITLE": "Memory Service API",
     "VERSION": "0.1.0",
 }
+
+# Celery: Redis is the broker (the queue between Django and the worker).
+CELERY_BROKER_URL = env("CELERY_BROKER_URL", default="redis://localhost:6379/0")
+CELERY_TASK_SERIALIZER = "json"
+CELERY_ACCEPT_CONTENT = ["json"]  # never unpickle messages from the queue
+CELERY_TIMEZONE = TIME_ZONE
