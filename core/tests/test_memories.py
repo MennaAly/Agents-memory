@@ -73,6 +73,23 @@ def test_task_is_not_queued_before_commit(write_key, queued, django_capture_on_c
     assert len(callbacks) == 1
 
 
+def test_rolled_back_request_never_queues_a_job(
+    write_key, queued, monkeypatch, django_capture_on_commit_callbacks
+):
+    def crash(*args):
+        raise RuntimeError("boom after save")
+
+    # crash after serializer.save(), still inside transaction.atomic()
+    monkeypatch.setattr(views.IngestJobSerializer, "to_representation", crash)
+
+    with django_capture_on_commit_callbacks(execute=True):
+        with pytest.raises(RuntimeError):
+            post(client_for(write_key))
+
+    assert not IngestJob.objects.exists()  # the save was rolled back
+    assert queued == []  # and its on_commit callback was thrown away
+
+
 def test_post_ignores_server_fields_in_body(write_key, queued):
     body = {**BODY, "status": "succeeded", "idempotency_key": "from-body", "project": 999}
 
@@ -152,7 +169,9 @@ def test_same_key_in_another_project_is_a_new_job(write_key, queued):
     assert first.data["id"] != second.data["id"]
 
 
-def test_race_loser_gets_the_winners_job(write_key, queued, monkeypatch):
+def test_race_loser_gets_the_winners_job(
+    write_key, queued, monkeypatch, django_capture_on_commit_callbacks
+):
     winner = IngestJob.objects.create(
         project=write_key.project, payload=BODY["payload"], idempotency_key="key-1"
     )
@@ -166,7 +185,8 @@ def test_race_loser_gets_the_winners_job(write_key, queued, monkeypatch):
 
     monkeypatch.setattr(views, "get_existed_job", lookup_misses_first_time)
 
-    response = post(client_for(write_key))
+    with django_capture_on_commit_callbacks(execute=True):
+        response = post(client_for(write_key))
 
     assert response.status_code == 202  # the DB constraint fired, but no 500 and no 409
     assert response.data["id"] == winner.id
